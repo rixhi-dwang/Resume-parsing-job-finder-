@@ -1,0 +1,253 @@
+{
+  "name": "Resume job finding",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "/resume-job-match",
+        "responseMode": "responseNode",
+        "options": {
+          "binaryPropertyName": "resumeFile"
+        }
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -256,
+        0
+      ],
+      "id": "08f30505-a6d4-40db-b92a-eb7d9bbdc3d6",
+      "name": "Webhook",
+      "webhookId": "03d64b22-b03a-4e31-aa7a-2705a81458de",
+      "retryOnFail": false
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "resumeFile0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.1,
+      "position": [
+        -80,
+        0
+      ],
+      "id": "c0139467-bf64-4659-ae8c-c4860eacf803",
+      "name": "Extract from File",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a resume parser. Extract skills from the text below.\nReturn ONLY raw JSON (no markdown, no code blocks).\nStructure: { \"skills\": [\"skill1\", \"skill2\"] }\nLimit to top 8 skills.\n\nResume text:\n{{ $json.text }}",
+        "hasOutputParser": true,
+        "batching": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        272,
+        -80
+      ],
+      "id": "d271c3af-7cc6-4a17-9c8a-c25afeb8633d",
+      "name": "Basic LLM Chain"
+    },
+    {
+      "parameters": {
+        "model": "nvidia/nemotron-3-nano-30b-a3b:free",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        272,
+        112
+      ],
+      "id": "6a4b3082-0914-4b91-a4d7-f62451a6e555",
+      "name": "OpenRouter Chat Model",
+      "credentials": {
+        "openRouterApi": {
+          "id": "d8bws5h2Nc6ni8qf",
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonSchemaExample": "{\n\t\"set\": \"California\",\n\t\"skills\": [\"Los Angeles\", \"San Francisco\", \"San Diego\"]\n}"
+      },
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.3,
+      "position": [
+        416,
+        128
+      ],
+      "id": "88941f6e-7b43-4ff1-beb6-250f941bcd2d",
+      "name": "Structured Output Parser"
+    },
+    {
+      "parameters": {
+        "url": "https://jsearch.p.rapidapi.com/search",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "=Software Developer ({{ $json.output.skills.join(' OR ') }}) in India\nand give top 20 jobs "
+            },
+            {
+              "name": "num_pages",
+              "value": "1"
+            },
+            {
+              "name": "date_posted",
+              "value": "today"
+            }
+          ]
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-RapidAPI-Host"
+            },
+            {
+              "name": "x-rapidapi-key"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        608,
+        -80
+      ],
+      "id": "454fe61b-f8e8-4ce8-a858-39075c493373",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ \n  { \n    \"jobs\": $json.data.map(job => ({ \n      \"title\": job.job_title, \n      \"url\": job.job_apply_link, \n      \"company\": job.employer_name, \n      \"location\": job.job_city || job.job_country || \"India\",\n      \"description\": job.job_description,\n      \"matches\": job.matchCount\n    })) \n  } \n}}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        992,
+        -80
+      ],
+      "id": "146d1e4e-91e6-4750-bb20-07c51e6b2031",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. Grab the original skills from the AI Node and make them lowercase\nconst skills = $('Basic LLM Chain').first().json.output.skills.map(s => s.toLowerCase());\n\n// 2. Grab the unsorted list of jobs from the HTTP node\nlet jobs = $input.first().json.data;\n\n// 3. Loop through every job to count how many skills match the description\njobs.forEach(job => {\n  let matchCount = 0;\n  let description = (job.job_description || \"\").toLowerCase();\n  \n  skills.forEach(skill => {\n    if (description.includes(skill)) {\n      matchCount++; // Add 1 point for every matched skill\n    }\n  });\n  \n  job.matchCount = matchCount; // Save the final score to the job object\n});\n\n// 4. Sort the JSON array from highest score to lowest score\njobs.sort((a, b) => b.matchCount - a.matchCount);\n\n// 5. Return the newly sorted list back to the workflow\nreturn { data: jobs };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        -80
+      ],
+      "id": "42de255f-6a19-451b-8056-7ec031910d9b",
+      "name": "Code in JavaScript1"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenRouter Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Basic LLM Chain": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Basic LLM Chain",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false
+  },
+  "versionId": "1cc1d926-7a72-4bf3-9137-2021f0870258",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "0858fce65d29fb98b450d366ce2308a68104fa7baf4c6ca829daa6d68ccfa1f7"
+  },
+  "id": "VgJ4Nf7l0I0d9aUy",
+  "tags": []
+}
